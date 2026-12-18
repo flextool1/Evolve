@@ -665,6 +665,7 @@ const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nul
 const URLB=()=>window.__attUrl||(($('d-att')||{}).url)||'';
 const NAMES=$('d-names')||[];
 async function sha256(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');}
+const TOKEN=(()=>{try{const m=(location.hash+'&'+location.search).match(/ci=([0-9a-f]{6,})/);return m?m[1]:'';}catch(e){return'';}})();
 const keyFor=code=>sha256(String(code).trim().toUpperCase()+'|evolve-checkin');
 async function post(body){const r=await fetch(URLB(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),redirect:'follow'});return r.json();}
 async function getCfg(){const r=await fetch(URLB()+(URLB().includes('?')?'&':'?')+'action=config',{redirect:'follow'});return r.json();}
@@ -687,10 +688,11 @@ function card(){
   const bl=h('label','ck-b');const bc=h('input');bc.type='checkbox';bl.append(bc,document.createTextNode(' Wearing my badge'));
   const go=h('button','pill','Mark me present');go.type='button';const msg=h('div','ck-m');
   sec.append(sel,code,mode,sub,bl,go,msg);
+  if(!TOKEN)sec.insertBefore(h('div','ck-st wait','Scan the QR code displayed at the meeting today to check in.'),sel);else setTimeout(()=>{try{sec.scrollIntoView({block:'start'});}catch(e){}},300);
   getCfg().then(c=>{const [k,t]=stateText(c);st.textContent=t;st.className='ck-st '+k;if(k==='closed'||k==='wait'){go.disabled=true;}}).catch(()=>{st.textContent='Could not reach the check-in service.';st.className='ck-st closed';});
   go.onclick=async()=>{try{if(!code.value.trim()){msg.textContent='Enter your personal code.';msg.className='ck-m bad';return;}
     go.disabled=true;msg.textContent='Checking in…';msg.className='ck-m';
-    const r=await post({action:'checkin',name:sel.value,key:await keyFor(code.value),badge:bc.checked,sub:mode.value==='sub'?sub.value.trim():''});
+    const r=await post({action:'checkin',name:sel.value,key:await keyFor(code.value),badge:bc.checked,token:TOKEN,sub:mode.value==='sub'?sub.value.trim():''});
     if(r.ok){msg.textContent=(r.status==='Substitute'?'Substitute recorded':r.status==='Late'?'Checked in late':'Checked in')+' at '+t12(r.time)+'. Thank you, '+sel.value.split(' ')[0]+'!';msg.className='ck-m good';}
     else{msg.textContent=r.error||'Could not check in.';msg.className='ck-m bad';}
   }catch(e){msg.textContent='Could not reach the check-in service.';msg.className='ck-m bad';}finally{go.disabled=false;}};
@@ -746,6 +748,19 @@ function adminTab(D){
   allow.onclick=async()=>{const d=await dateNow();const r=await call({action:'setConfig',override:{date:d,lateUntil:late.value}});if(r)ok('Lates allowed today until '+t12(late.value)+'.');};
   openToday.onclick=async()=>{const d=await dateNow();const r=await call({action:'setConfig',override:{date:d,opens:op.value,onTimeUntil:on.value,lateUntil:lt.value}});if(r)ok('Check-in is set for today: '+r.state+'.');};
   clr.onclick=async()=>{const r=await call({action:'setConfig',override:null});if(r)ok("Today's override cleared.");};
+  /* weekly QR */
+  const qs=h('section','ck');qs.append(h('h3',null,'Weekly check-in QR'),h('div','mut','A new QR is made for every meeting date automatically, so last week\'s QR stops working. Show it on the screen or print it at the venue. Members scan it, then enter their name and code. Scanning proves they are in the room.'));
+  const qd=h('input');qd.type='date';const qshow=h('button','pill','Show QR');qshow.type='button';const qprint=h('button','pill alt','Print A4');qprint.type='button';const qrot=h('button','pill alt','Make a fresh QR (cancel old ones)');qrot.type='button';
+  const rq=h('input');rq.type='checkbox';rq.checked=true;const rql=h('label','ck-b');rql.append(rq,document.createTextNode(' Require the QR to check in'));
+  const qbox=h('div','ck-qr');qs.append(qd,qshow,qprint,qrot,rql,qbox);sec.append(qs);let qUrl='',qDate='';
+  const pageUrl=()=>location.href.split('#')[0].split('?')[0];
+  async function showQr(){if(!qd.value){const c=await getCfg();qd.value=c.window.date;}const r=await call({action:'qr',date:qd.value});if(!r)return;rq.checked=r.requireQr;qDate=r.date;qUrl=pageUrl()+'#ci='+r.token;
+    qbox.replaceChildren(window.EvolveCoach.qrSvg(qUrl,260),h('div','mut','Valid only for '+dlab(r.date)+'. Scan to open the check-in page.'));}
+  qshow.onclick=showQr;qd.onchange=showQr;
+  qrot.onclick=async()=>{const r=await call({action:'setConfig',rotateQr:true});if(r){ok('Fresh QR made. Old QR codes no longer work.');showQr();}};
+  rq.onchange=async()=>{const r=await call({action:'setConfig',requireQr:rq.checked});if(r)ok(rq.checked?'QR is required for check-in.':'QR is no longer required.');};
+  qprint.onclick=async()=>{if(!qUrl)await showQr();if(!qUrl)return;const w=window.open('','_blank');if(!w){msg.textContent='Allow pop-ups to print.';msg.className='ck-m bad';return;}
+    const svg=window.EvolveCoach.qrSvg(qUrl,520).outerHTML;w.document.write('<!doctype html><title>Check-in QR</title><style>@page{size:A4;margin:14mm}body{font-family:Arial,sans-serif;text-align:center;margin:0}h1{font-size:34px;margin:30px 0 4px;color:#cf2030}h2{font-size:22px;margin:0 0 20px}svg{width:150mm;height:150mm}p{font-size:18px}</style><h1>BNI Evolve check-in</h1><h2>Thursday '+dlab(qDate)+'</h2>'+svg+'<p>Scan with your phone camera, choose your name, enter your personal code.<br>Check-in closes at '+t12(on.value)+' (late until '+t12(lt.value)+').</p>');w.document.close();setTimeout(()=>w.print(),400);};
   /* sync */
   const sy=h('section','ck');sy.append(h('h3',null,'Members'),h('div','mut','Send the member list, Power Teams and check-in keys to the sheet. Do this once, and again after a roster change or new members. Personal codes never leave this page; only a one-way key is sent.'));
   const sb=h('button','pill','Sync members to the sheet');sb.type='button';sy.append(sb);sec.append(sy);
@@ -3203,7 +3218,7 @@ function adminCoach(D){const bt=h('button','pill','Open printable Thursday sheet
   const c=h('section','coach');c.append(h('div','co-eb','Thursday'),h('h2',null,'One-page meeting sheet'),h('div','mut','Top 10, most improved, team standings and members to call, ready to print or save as PDF.'),bt);
   return [c,awardsCard(),attCard(teamsFromAdmin(D),'Weekly attendance sheets by Power Team'),adminRisk(D),teamsCard(),improvedCard()];}
 function teamAtt(D,T){return attCard([teamFromCaptain(D,T)],'Attendance sheet · '+T.name);}
-window.EvolveCoach={teamAtt,attendance,mine,teamRisk,adminRisk,teamsCard,improvedCard,sheet,adminCoach,risks};
+window.EvolveCoach={teamAtt,attendance,mine,teamRisk,adminRisk,teamsCard,improvedCard,sheet,adminCoach,risks,qrSvg};
 })();
 </script><script>
 function boot(D,ctx){function teamCard(){const T=ctx.team,rows=T.people.map(t=>{const m=t.p.members[0],r={...m,ref:m.rgi+m.rgo},u=t.p.udaan.find(x=>x.name===t.name);return{t,r,met:GG.filter(g=>hit(r,g)).length,u};}).sort((a,b)=>b.met-a.met||a.t.name.localeCompare(b.t.name));
