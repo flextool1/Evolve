@@ -1,0 +1,105 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BNI Evolve · Upload to the dashboard</title><meta name="robots" content="noindex">
+<style>
+:root{--r:#c0262c;--d:#12141a;--m:#667;--b:#dfe1e6}*{box-sizing:border-box}
+body{font:16px/1.45 system-ui,Arial,sans-serif;margin:0;background:#f4f5f7;color:var(--d)}
+main{max-width:640px;margin:0 auto;padding:18px 16px 60px}
+h1{font-size:22px;margin:6px 0 2px}.sub{color:var(--m);font-size:14px;margin-bottom:16px}
+.card{background:#fff;border:1px solid var(--b);border-radius:14px;padding:14px;margin:0 0 14px}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}label:first-child{margin-top:0}
+input,select{width:100%;font:inherit;padding:11px 12px;border:1px solid #c9ccd3;border-radius:10px;background:#fff}
+.hint{font-size:12.5px;color:var(--m);margin-top:4px}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:14px 16px;background:var(--r);color:#fff;width:100%;margin-top:6px}
+button[disabled]{opacity:.5}
+.drop{border:2px dashed #b9bdc7;border-radius:12px;padding:22px;text-align:center;color:var(--m);background:#fafafb}
+.drop.on{border-color:var(--r);background:#fff4f4}
+.f{border-top:1px solid var(--b);padding:10px 0}.f:first-child{border-top:0}.fn{font-weight:600;word-break:break-all}.fp{font-size:12px;color:var(--m);word-break:break-all}
+.log{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;background:#12141a;color:#e8e8ee;border-radius:12px;padding:12px;max-height:340px;overflow:auto}
+.ok{color:#0a7a2f;font-weight:700}.bad{color:#b00020;font-weight:700}.warn{background:#fff7e0;border:1px solid #f0d58a;border-radius:10px;padding:10px;font-size:13px}
+</style></head><body><main>
+<h1>Upload to the dashboard</h1><div class="sub">BNI Evolve · send the PALMS report, Udaan tracker, roster, photos, sponsors or announcements. The dashboard rebuilds by itself.</div>
+<div class="card">
+ <label for="repo">Private repository (owner/name)</label><input id="repo" placeholder="your-account/evolve-automation" autocomplete="off" autocapitalize="off" spellcheck="false">
+ <label for="tok">GitHub token</label><input id="tok" type="password" name="token" autocomplete="current-password" placeholder="github_pat_…">
+ <div class="hint">The token stays in this page only and is forgotten when you close it. Use a fine-grained token for the private repository with <b>Contents: write</b> and <b>Actions: read</b>. Let your phone's password manager fill it.</div>
+</div>
+<div class="card"><div class="drop" id="drop">Tap to choose files<br><span class="hint">or drop them here · PALMS (.xls, .xlsx, .xml, .pdf), Udaan tracker (.xlsx), roster (.pdf), photos, posters</span></div>
+ <input id="pick" type="file" multiple hidden accept=".pdf,.xls,.xlsx,.xml,.csv,.jpg,.jpeg,.png,.webp,.heic,.txt">
+ <div id="files"></div>
+ <div id="extra"></div>
+</div>
+<button id="go" disabled>Upload</button>
+<div id="out" style="margin-top:14px"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const qs=new URLSearchParams(location.search);if(qs.get('repo'))$('#repo').value=qs.get('repo');
+const TYPES=[['palms','PALMS report'],['udaan','Udaan flight-miles tracker'],['roster','Power Team roster (Udaan magazine PDF)'],['photo','Member photo (file named after the member)'],['sponsor','Sponsor poster'],['ann','Announcement image']];
+const IMG=/\.(jpe?g|png|webp|heic)$/i;
+const guess=n=>{const l=n.toLowerCase();if(/palms/.test(l))return'palms';if(/flight|miles/.test(l)&&/\.xlsx?$/.test(l))return'udaan';if(/roster|power.?team|magazine|e-\d+/.test(l))return'roster';if(IMG.test(l))return'photo';if(/\.(xls|xlsx|xml|pdf|csv)$/.test(l))return'palms';return'palms';};
+let items=[];
+const clean=s=>s.replace(/[\\/:*?"<>|#%]/g,'').replace(/\s+/g,' ').trim();
+const base=n=>n.replace(/\.[^.]+$/,'');const ext=n=>(n.match(/\.[^.]+$/)||[''])[0].toLowerCase();
+function target(it){const n=clean(it.file.name);
+  switch(it.type){
+    case 'palms':return 'inbox/'+(/palms/i.test(n)?n:'PALMS_'+n);
+    case 'udaan':return 'inbox/'+(/flight|miles/i.test(n)?n:'Udaan_Flight_Miles_'+n);
+    case 'roster':return 'inbox/'+(/roster|power.?team|magazine|e-\d+/i.test(n)?n:'Power_Team_Roster_'+n);
+    case 'photo':return 'inbox/photos/'+(IMG.test(n)?base(n)+'.jpg':n);
+    case 'sponsor':return 'inbox/sponsors/'+(IMG.test(n)?base(n)+'.jpg':n);
+    case 'ann':{const t=clean($('#anntitle')?$('#anntitle').value:'')||base(n);return 'inbox/announcements/'+t+'.jpg';}}}
+function draw(){const box=$('#files');box.innerHTML='';
+  items.forEach((it,i)=>{const d=document.createElement('div');d.className='f';
+    d.innerHTML='<div class="fn"></div><select></select><div class="fp"></div>';d.firstChild.textContent=it.file.name+' ('+Math.round(it.file.size/1024)+' KB)';
+    const sel=d.querySelector('select');TYPES.forEach(([v,l])=>sel.add(new Option(l,v)));sel.value=it.type;
+    const fp=d.querySelector('.fp');const upd=()=>{fp.textContent='Will be saved as '+target(it);};upd();
+    sel.onchange=()=>{it.type=sel.value;draw();};box.append(d);});
+  const ex=$('#extra');ex.innerHTML='';
+  if(items.some(x=>x.type==='ann')){ex.innerHTML='<label for="anntitle">Announcement title</label><input id="anntitle" placeholder="e.g. Chapter dinner on 20 Dec"><label for="anntext">Announcement text (optional)</label><input id="anntext" placeholder="One or two lines">';$('#anntitle').oninput=()=>draw2();}
+  if(items.some(x=>x.type==='sponsor'))ex.insertAdjacentHTML('beforeend','<label for="spmonth">Sponsor month (optional)</label><input id="spmonth" placeholder="December 2026">');
+  $('#go').disabled=!items.length;}
+function draw2(){document.querySelectorAll('.f').forEach((d,i)=>{if(items[i])d.querySelector('.fp').textContent='Will be saved as '+target(items[i]);});}
+function add(list){for(const f of list)items.push({file:f,type:guess(f.name)});draw();}
+$('#drop').onclick=()=>$('#pick').click();$('#pick').onchange=e=>{add(e.target.files);e.target.value='';};
+['dragover','dragenter'].forEach(ev=>$('#drop').addEventListener(ev,e=>{e.preventDefault();$('#drop').classList.add('on');}));
+['dragleave','drop'].forEach(ev=>$('#drop').addEventListener(ev,e=>{e.preventDefault();$('#drop').classList.remove('on');}));
+$('#drop').addEventListener('drop',e=>add(e.dataTransfer.files));
+const log=(t,c)=>{const o=$('#log');if(!o)return;o.textContent+=t+'\n';o.scrollTop=1e9;};
+const b64=buf=>{let s='';const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s);};
+async function shrink(file,max){try{const bmp=await createImageBitmap(file);const k=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/jpeg',.86));}catch(e){return file;}}
+const API='https://api.github.com';
+async function gh(path,opt={}){const r=await fetch(API+path,Object.assign({},opt,{headers:Object.assign({Authorization:'Bearer '+tok,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},opt.headers||{})}));
+  if(!r.ok){let m='';try{m=(await r.json()).message;}catch(e){}throw new Error(r.status+' '+(m||r.statusText)+' ('+path.split('?')[0]+')');}return opt.raw?r.text():r.json();}
+let tok='';
+$('#go').onclick=async()=>{
+  const repo=$('#repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'');tok=$('#tok').value.trim();
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){alert('Enter the private repository as owner/name.');return;}if(!tok){alert('Paste your GitHub token.');return;}
+  $('#go').disabled=true;$('#out').innerHTML='<div class="log" id="log"></div>';
+  try{
+    log('Preparing '+items.length+' file(s)…');const entries=[];
+    for(const it of items){const p=target(it);let data;
+      if(IMG.test(it.file.name)&&it.type!=='roster')data=await (await shrink(it.file,it.type==='photo'?800:1600)).arrayBuffer();else data=await it.file.arrayBuffer();
+      entries.push({path:p,data});
+      if(it.type==='ann'&&$('#anntext')&&$('#anntext').value.trim())entries.push({path:p.replace(/\.jpg$/,'.txt'),data:new TextEncoder().encode($('#anntext').value.trim()).buffer});
+      if(it.type==='sponsor'&&$('#spmonth')&&$('#spmonth').value.trim()&&!entries.some(e=>e.path==='inbox/sponsors/month.txt'))entries.push({path:'inbox/sponsors/month.txt',data:new TextEncoder().encode($('#spmonth').value.trim()).buffer});}
+    const info=await gh('/repos/'+repo);const br=info.default_branch;log('Repository found, branch '+br+'.');
+    const ref=await gh('/repos/'+repo+'/git/ref/heads/'+br);const parent=ref.object.sha;
+    const pc=await gh('/repos/'+repo+'/git/commits/'+parent);
+    const tree=[];for(const e of entries){const bl=await gh('/repos/'+repo+'/git/blobs',{method:'POST',body:JSON.stringify({content:b64(e.data),encoding:'base64'})});tree.push({path:e.path,mode:'100644',type:'blob',sha:bl.sha});log('Uploaded '+e.path);}
+    const nt=await gh('/repos/'+repo+'/git/trees',{method:'POST',body:JSON.stringify({base_tree:pc.tree.sha,tree})});
+    const nc=await gh('/repos/'+repo+'/git/commits',{method:'POST',body:JSON.stringify({message:'Upload from phone: '+entries.map(e=>e.path.split('/').pop()).join(', ').slice(0,120),tree:nt.sha,parents:[parent]})});
+    await gh('/repos/'+repo+'/git/refs/heads/'+br,{method:'PATCH',body:JSON.stringify({sha:nc.sha})});
+    log('Saved. The dashboard is rebuilding…');
+    let run=null;const t0=Date.now();
+    while(Date.now()-t0<9*60e3){await new Promise(r=>setTimeout(r,qs.get('fast')?50:5000));
+      const rs=await gh('/repos/'+repo+'/actions/runs?head_sha='+nc.sha+'&per_page=10');run=(rs.workflow_runs||[]).find(r=>/Update dashboard/i.test(r.name))||null;
+      if(run&&run.status==='completed')break;if(run)log('Status: '+run.status+'…');else log('Waiting for the update to start…');}
+    if(!run||run.status!=='completed'){log('\nStill running after a few minutes. Check the Actions tab of the repository.');return;}
+    let report='';try{report=await gh('/repos/'+repo+'/contents/last-update.md?ref='+br,{raw:true,headers:{Accept:'application/vnd.github.raw'}});}catch(e){}
+    const good=run.conclusion==='success';
+    $('#out').insertAdjacentHTML('afterbegin','<div class="card"><div class="'+(good?'ok':'bad')+'">'+(good?'Done. The dashboard is updated.':'The update finished with a problem ('+run.conclusion+').')+'</div><div class="hint"><a href="'+run.html_url+'">Open the run</a></div></div>');
+    if(report)log('\n'+report.replace(/^## .*\n/,'').trim());
+    items=[];draw();tok='';$('#tok').value='';
+  }catch(e){log('\nProblem: '+e.message);$('#out').insertAdjacentHTML('afterbegin','<div class="card bad">Upload failed: '+String(e.message).replace(/</g,'&lt;')+'</div>');}
+  finally{$('#go').disabled=!items.length;}};
+</script></body></html>
