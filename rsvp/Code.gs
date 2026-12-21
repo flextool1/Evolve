@@ -1,4 +1,4 @@
-/** BNI EVOLVE pre-meeting attendance - 24 December 2026
+/** EVOLVE pre-meeting attendance - 24 December 2026
  *  Paste into Extensions > Apps Script of the Google Sheet that holds the "Members" tab. */
 const CLOSE_AT = new Date('2026-12-24T07:00:00+05:30'); // change the cut-off here
 const MAX_TRIES = 5; // wrong PINs allowed per name in 15 minutes
